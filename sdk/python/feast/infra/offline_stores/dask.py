@@ -296,8 +296,17 @@ class DaskOfflineStore(OfflineStore):
 
             all_join_keys = []
 
+            # In non-entity mode every feature view is joined to the synthetic
+            # request on its own, and the per-view snapshots are then combined
+            # on the entity keys they share.
+            snapshot_request = entity_df_with_features
+            snapshot = None
+
             # Load feature view data from sources and join them incrementally
             for feature_view, features in feature_views_to_features.items():
+                if non_entity_mode:
+                    entity_df_with_features = snapshot_request.copy()
+                    all_join_keys = []
                 source = cast(FileSource, feature_view.batch_source)
                 delta_source = isinstance(source.file_format, DeltaFormat)
                 timestamp_field = source.timestamp_field
@@ -430,6 +439,21 @@ class DaskOfflineStore(OfflineStore):
                 entity_df_with_features = _drop_columns(
                     df_to_join, features, timestamp_field, created_timestamp_column
                 )
+
+                if non_entity_mode:
+                    if snapshot is not None:
+                        shared_columns = [
+                            column
+                            for column in [entity_df_event_timestamp_col, *join_keys]
+                            if column in snapshot.columns
+                        ]
+                        entity_df_with_features = dd.merge(
+                            snapshot,
+                            entity_df_with_features,
+                            on=shared_columns,
+                            how="outer",
+                        )
+                    snapshot = entity_df_with_features
 
                 # Ensure that we delete dataframes to free up memory
                 del df_to_join

@@ -451,27 +451,30 @@ class TestNonEntityRetrieval:
         # Create data for two feature views
         src1 = pd.DataFrame(
             {
-                "driver_id": [1, 1],
+                "driver_id": [1, 1, 2],
                 "event_timestamp": pd.to_datetime(
                     [
                         "2025-01-01T08:00:00Z",  # Outside 1-hour TTL
                         "2025-01-01T09:30:00Z",  # Within 1-hour TTL
+                        "2025-01-01T09:45:00Z",  # Within 1-hour TTL
                     ]
                 ),
-                "age": [25, 26],
+                "age": [25, 26, 31],
             }
         )
 
         src2 = pd.DataFrame(
             {
-                "driver_id": [1, 1],
+                "driver_id": [1, 1, 2, 3],
                 "event_timestamp": pd.to_datetime(
                     [
                         "2025-01-01T08:00:00Z",  # Within 1-day TTL
                         "2025-01-01T09:30:00Z",  # Within 1-day TTL
+                        "2025-01-01T09:00:00Z",  # Within 1-day TTL
+                        "2025-01-01T09:50:00Z",  # Newest row, driver only in this view
                     ]
                 ),
-                "total_trips": [100, 101],
+                "total_trips": [100, 101, 202, 303],
             }
         )
 
@@ -553,3 +556,19 @@ class TestNonEntityRetrieval:
             trips_values = df["total_trips"].values
             # Should have 101 (latest within 1-day TTL)
             assert 101 in trips_values
+
+        # The views are combined on the entity key they share: every driver
+        # keeps its own value from each view, and a driver that only one view
+        # knows is returned with the other view's feature left null.
+        assert sorted(df.columns) == [
+            "age",
+            "driver_id",
+            "event_timestamp",
+            "total_trips",
+        ]
+        rows = df.set_index("driver_id")[["age", "total_trips"]].to_dict("index")
+        assert sorted(rows) == [1, 2, 3]
+        assert rows[1] == {"age": 26, "total_trips": 101}
+        assert rows[2] == {"age": 31, "total_trips": 202}
+        assert pd.isna(rows[3]["age"])
+        assert rows[3]["total_trips"] == 303

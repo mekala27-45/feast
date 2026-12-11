@@ -25,7 +25,10 @@ timestamp. Features from that view are returned as null; valid values from other
 views are retained. The TTL boundary is inclusive.
 
 Retrieval without an entity dataframe continues to return only entities with
-eligible feature records for the requested snapshot.
+eligible feature records for the requested snapshot. When features from several
+feature views are requested this way, the views are combined on the entity keys
+they share: an entity is returned when at least one view has an eligible record
+for it, and the features of the other views are null.
 
 {% hint style="warning" %}
 All data is downloaded and joined using Python and therefore may not scale to production workloads.
